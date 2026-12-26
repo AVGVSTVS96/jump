@@ -49,6 +49,10 @@ jump list --on server
 
 For ARM64 Linux use `bun-linux-arm64`. The SSH command checks `~/.local/bin` before the remote shell's PATH. To choose a different executable, set `JUMP_REMOTE_BIN` locally to its absolute path on the receiver.
 
+### Over Tailscale
+
+Use the receiver's [MagicDNS name](https://tailscale.com/docs/features/magicdns) or an SSH alias in place of `server`. Ordinary SSH over your tailnet works. Check that `jump list --on server` runs without a prompt. If you use [Tailscale SSH in check mode](https://tailscale.com/docs/features/tailscale-ssh#configure-tailscale-ssh-with-check-mode), periodic saves can pause for reauthentication.
+
 ## Keep a session
 
 In a second terminal at the Git root, run [`claude agents --json --cwd "$PWD"`](https://code.claude.com/docs/en/agent-view#list-sessions-as-json). Set `id` to the full `sessionId` for your checkout or the absolute path to its original [transcript](https://code.claude.com/docs/en/sessions#where-transcripts-are-stored).
@@ -59,7 +63,9 @@ jump keep parser --on server \
 jump status parser --on server
 ```
 
-Omit `--on server` for a local save. For protection against losing the machine, save to another host with noninteractive SSH access. The store defaults to `~/.local/share/jump` on the receiving machine. Set `JUMP_STORE` there to choose another absolute path.
+With `--on server`, checkpoints live on the server only. While disconnected, you can keep working, but Jump won't save a checkpoint locally. Omit `--on server` for a local save.
+
+The store defaults to `~/.local/share/jump` on the receiving machine. Set `JUMP_STORE` there to choose another absolute path.
 
 **Use a private store on a trusted host.** Checkpoints are plaintext. They can include credentials from Git history, unignored files, conversation text and tool output. Tracked files are saved as they appear on disk, even with `assume-unchanged` or a clean filter that normally encrypts them. Only restore checkpoints you trust.
 
@@ -86,6 +92,8 @@ jump recover parser --from server \
 The destination must be new. `recover` restores the Git checkout under `workspace/` and the conversation and saved tool results under `session/`. It never launches Claude or replays tools.
 
 `--take-over` transfers the right to publish to this name in this store. A returning Mac's next save will be rejected, even before the new checkout changes anything. A local ID in the Git directory ties that right to the checkout and transcript path. To preserve divergent work, save it under another name. Leave off `--take-over` to inspect a copy without changing the writer.
+
+If you take over on the storage server itself, new saves there are local. For protection against losing that machine, save to a different host. Each store tracks its own writer.
 
 **A disconnected process may still be working.** Isolate the old machine and check external actions before resuming. A background job can outlive Claude. Even a clean transcript says nothing about actions after the checkpoint.
 
