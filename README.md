@@ -1,11 +1,9 @@
-<h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/jump-dark.svg">
-    <img src="docs/jump.svg" width="838" alt="jump">
-  </picture>
-</h1>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/jump-dark.svg">
+  <img src="docs/jump.svg" width="838" alt="jump">
+</picture>
 
-**Durable apps that can jump between machines.**
+# Durable apps that can jump between machines.
 
 `jump` is a checkpointing primitive. It saves app state over SSH so you can recover without the original machine.
 
