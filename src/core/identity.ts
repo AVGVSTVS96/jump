@@ -1,6 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
-import { link, readFile, rm, writeFile } from "node:fs/promises";
+import { link, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { inside, physical } from "./paths";
 import { Conflict } from "./store";
+
+// Keep a stable binding across remounts, where the device number can change.
+export async function localWriter(path: string, inode: bigint, expected?: string) {
+  const dir = join(homedir(), ".local/state/jump");
+  if (inside(path, await physical(dir))) throw new Error("Keep Jump's writer ID outside the source");
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  return writerId(join(dir, "writer-id"), [path, String(inode)], expected);
+}
 
 // Keep the identity local. A recovered copy must never inherit it.
 export async function writerId(path: string, binding: string[], expected?: string) {

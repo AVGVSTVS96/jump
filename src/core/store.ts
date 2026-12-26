@@ -195,6 +195,7 @@ export async function publish(
 }
 
 export async function takeOver(root: string, current: Stored, writer: string) {
+  if (current.writer === writer) throw new Conflict("A takeover needs a distinct writer");
   const revision = current.revision + 1;
   return append(root, revision, async () => ({
     revision, writer, checkpoint: current.checkpoint, hash: current.hash,

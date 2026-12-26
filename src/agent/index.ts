@@ -81,7 +81,7 @@ export async function restoreAgent(meta: AgentCheckpoint, dir: string, target: s
   await restoreWorkspace(join(dir, "workspace"), workspace, join(dir, "base.pack"));
   const transcript = await api.restoreSession(join(dir, "session"), join(target, "session"));
   return {
-    app, cwd: workspace, value: transcript,
+    flag: app, cwd: workspace, value: transcript,
     instructions: api.instructions(workspace, transcript),
     async reopen() {
       if ("checkResume" in api) await api.checkResume(workspace, transcript);

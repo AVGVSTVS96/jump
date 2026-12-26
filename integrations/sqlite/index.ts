@@ -1,11 +1,10 @@
 import { constants as sqlite, Database } from "bun:sqlite";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { constants, copyFile, lstat, mkdir, realpath, rm, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { constants, copyFile, lstat, realpath, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
-import { writerId } from "../../src/core/identity";
+import { localWriter } from "../../src/core/identity";
 import { quote } from "../../src/core/paths";
 import { Conflict, fileHash } from "../../src/core/store";
 import type { Restored, Source } from "../../src/apps";
@@ -81,7 +80,7 @@ export async function restoreSQLite(dir: string, target: string): Promise<Restor
   const path = join(target, "database.sqlite");
   await restoreDatabase(join(dir, "database.sqlite"), path);
   return {
-    app: "sqlite", value: path,
+    flag: "sqlite", value: path,
     instructions: [
       `Restored database: ${quote(path)}`,
       "Point your app at this file. Supply its code, configuration and other data separately.",
@@ -101,11 +100,7 @@ export async function databaseSource(file: string): Promise<Source> {
       const stat = await lstat(path, { bigint: true });
       if (!stat.isFile() || stat.dev !== original.dev || stat.ino !== original.ino)
         throw new Conflict("SQLite database replaced while saving");
-      // Device numbers can change on remount. Check them during a save,
-      // but keep only the path and inode in the persistent writer binding.
-      const state = join(homedir(), ".local/state/jump");
-      await mkdir(state, { recursive: true, mode: 0o700 });
-      return writerId(join(state, "writer-id"), [path, String(stat.ino)], expected);
+      return localWriter(path, stat.ino, expected);
     },
     async capture(dir, previous) {
       if (previous && previous.format !== "sqlite-v1") throw new Conflict("Checkpoint belongs to a different app");

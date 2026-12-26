@@ -1,6 +1,7 @@
 import { link, lstat, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { payloads, type Checkpoint } from "../manifest";
+import { payloads, sameApp, type Checkpoint } from "../manifest";
+import { discardScratch } from "./paths";
 import { digest, fileHash, head, IntegrityError, type Stored } from "./store";
 
 export interface Tip {
@@ -31,8 +32,11 @@ export async function assemble(dir: string, previous: Stored | null) {
       throw new Error("Unexpected checkpoint payload");
   }
   if (previous) {
-    if ((await manifest(previous.dir)).meta.format !== meta.format)
+    const prior = (await manifest(previous.dir)).meta;
+    if (prior.format !== meta.format)
       throw new Error("Checkpoint format changed");
+    if (prior.format === "app-v1" && meta.format === "app-v1" && !sameApp(prior.app, meta.app))
+      throw new Error("Checkpoint belongs to a different app or subject");
     for (const { name } of files) {
       if (!present.includes(name)) await reuse(join(previous.dir, name), join(dir, name));
     }
@@ -85,7 +89,7 @@ export async function restoreInto<T>(target: string, restore: () => Promise<T>) 
     await rm(join(target, "INCOMPLETE"));
     return result;
   } catch (err) {
-    await rm(target, { recursive: true, force: true });
+    await discardScratch(target);
     throw err;
   }
 }

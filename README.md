@@ -7,11 +7,13 @@
 
 `jump` is a checkpointing primitive. Save work locally or over SSH, then recover it without the original machine.
 
-| Integration | What moves |
+| Bundled integration | What moves |
 | --- | --- |
 | [Claude Code](#claude-code) | Conversation, subagent logs, tool results and Git workspace |
 | [Codex CLI](#codex-cli) | One standalone thread and its Git workspace |
 | [SQLite](#sqlite) | The committed state of a live database, including changes still in the WAL |
+
+Apps can also ship their own [Jump helpers](#other-apps). [nvim-jump](https://github.com/AVGVSTVS96/nvim-jump) moves a draft and its cursor while you're still typing.
 
 ```sh
 # Mac, at the Git root
@@ -95,6 +97,28 @@ Each pass stages and checks the whole database, even when unchanged. For frequen
 
 With a rollback journal, Jump holds a shared lock while `/bin/cp` makes a private copy. Writers can stall or get `SQLITE_BUSY` during that copy. Allow space for a second temporary copy on filesystems without cloning. Databases that need custom extensions to pass `quick_check` may fail to save.
 
+### Other apps
+
+Install the app's helper on the machines where you capture or restore. A machine that only stores checkpoints needs Jump alone.
+
+```sh
+# Start an unsaved draft with nvim-jump
+nvim-jump open ~/draft
+
+# In a second terminal
+jump keep draft --source ~/draft \
+  --via ~/.local/bin/nvim-jump --on server --every 10s
+
+# On the server, after stopping or isolating the old editor
+jump recover draft --into ~/recovered \
+  --via ~/.local/bin/nvim-jump --take-over
+nvim-jump open ~/recovered/app
+```
+
+`--via` runs a trusted local executable by absolute path, with your permissions. Each pass asks the helper for a fresh export. When the files change, Jump sends the full export. Keep the source directory in place. Replacing or moving it changes the writer identity.
+
+Omit `--via` on recovery to inspect the verified files under `payload/` without running a helper. Taking over requires a compatible helper that can restore the app and reproduce the export.
+
 ## Check a save
 
 ```sh
@@ -122,7 +146,7 @@ jump recover parser --from server \
   --into ~/parser --take-over
 ```
 
-The destination must be new. Jump reads the integration from the checkpoint and restores the files. It never launches the app or replays actions.
+The destination must be new. The bundled integrations restore files and print instructions for resuming. Jump never takes a command to run from a checkpoint.
 
 For a planned move, pause writes and stop the periodic saver. Exit coding agents and their background jobs. Run a final `keep`, confirm it with `status` and shut down the original instance before resuming.
 
@@ -158,9 +182,9 @@ Both agent integrations restore the checkout under `workspace/` and the conversa
 
 ## Build on jump
 
-Scripts can call `keep` and `recover` to decide when and where to move. Each [integration](integrations) defines what to capture and how to resume. They share the [checkpoint store](src/core/store.ts) and [SSH transport](src/core/ssh.ts). See [how to add an app](docs/integrations.md).
+Scripts can call `keep` and `recover` to decide when and where to move. [Write a helper](docs/integrations.md) in any language with two operations, `capture` and `restore`. Distribute it with your app. It shares the [checkpoint store](src/core/store.ts) and [SSH transport](src/core/ssh.ts) with the three [bundled integrations](integrations).
 
-A one-shot `keep` exits with 0 on a successful or unchanged save, 3 for a conflict, 4 if Jump can't verify the previous checkpoint, and 1 for other errors. Jump keeps a local writer ID in the checkout's Git directory for coding agents and in `~/.local/state/jump/writer-id` for SQLite. Leave those IDs on the original machine.
+A one-shot `keep` exits with 0 on a successful or unchanged save, 3 for a conflict, 4 if Jump can't verify the previous checkpoint, and 1 for other errors. Jump keeps a local writer ID in the checkout's Git directory for coding agents and in `~/.local/state/jump/writer-id` for SQLite and external helpers. Leave those IDs on the original machine.
 
 The receiving filesystem needs hard links and atomic directory rename. A hard kill can leave private staging files. Checksums detect damaged data. They don't authenticate the source.
 

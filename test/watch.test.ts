@@ -132,3 +132,28 @@ test.each(["SIGINT", "SIGTERM"] as const)("%s stops keep cleanly between saves",
   expect(await readdir(join(root, "store/demo"))).toEqual(["1"]);
   expect(await run`${cli} status demo`.text()).toContain("checkpoint 1");
 }, 30_000);
+
+test("stopping a periodic save interrupts a blocked helper and discards its export", async () => {
+  const root = await mkdtemp(join(tmpdir(), "jump-helper-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  const helper = join(root, "capture");
+  await mkdir(join(root, "source"));
+  await writeFile(helper, `#!/bin/sh
+set -eu
+echo draft > "$3/note"
+echo '{"format":"draft-v1"}'
+touch "$HOME/started"
+exec sleep 30
+`, { mode: 0o700 });
+  const env = { PATH: process.env.PATH, HOME: root, TMPDIR: root, JUMP_STORE: join(root, "store") };
+  await using watcher = Bun.spawn([cli, "keep", "demo", "--source", "source", "--via", helper, "--every", "1m"], {
+    cwd: root, env, timeout: 8000, killSignal: "SIGKILL",
+  });
+  const started = Bun.file(join(root, "started"));
+  while (watcher.exitCode === null && !watcher.signalCode && !(await started.exists())) await Bun.sleep(20);
+  expect(await started.exists()).toBe(true);
+  watcher.kill("SIGTERM");
+  expect(await watcher.exited).toBe(0);
+  expect(await readdir(join(root, "store/demo"))).toEqual([]);
+  expect((await readdir(root)).filter(name => name.startsWith("jump-capture-"))).toEqual([]);
+}, 12_000);
