@@ -13,7 +13,7 @@ import {
   storePath, takeOver, validateName, type Stored,
 } from "./store";
 
-const usage = `Jump · Durable apps that can jump between machines.
+const usage = `jump · Durable apps that can jump between machines.
 
   jump keep <name> --claude <id-or-path> [--on host] [--every 30s]
   jump list [--on host]

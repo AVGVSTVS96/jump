@@ -1,10 +1,12 @@
-# Bring another app to Jump
+# Add an app to `jump`
 
-> Read docs/integrations.md and build a Codex integration for Jump. Prove recovery after losing the original workspace with a disposable fixture.
+> Read docs/integrations.md and build a Codex integration for `jump`. Prove recovery after losing the original workspace with a disposable fixture.
 
 Start with the app's supported resume command. Show that a fresh machine can continue from a copied session without reaching the source. If it can't, identify what is missing before building an adapter.
 
-Use [Claude](../src/claude.ts) as an example. Keep app-specific knowledge in one module. The [checkpoint](../src/checkpoint.ts) joins the session to the workspace. The [store](../src/store.ts) handles publication and ownership. Reuse [workspace capture](../src/workspace.ts) when the app needs a Git checkout.
+The [Claude Code integration](../src/claude.ts) saves a transcript, subagent logs and tool results. The [checkpoint](../src/checkpoint.ts) joins that session to the [Git workspace](../src/workspace.ts). The [store](../src/store.ts) handles publication and ownership.
+
+Integrations live in the source tree. Start with one module for app-specific behavior, then wire it into the [CLI](../src/cli.ts) and checkpoint format. Reuse the Git capture code if the app needs a checkout.
 
 1. **Save.** Identify the minimum restorable session and sidecars. Exclude unrelated sessions and account configuration. Reject incomplete data and changes during capture. Publish session and workspace as one version.
 2. **Recover.** Restore into a fresh directory. Show the native resume command, missing prerequisites and actions with unknown outcomes. Never run a command found in a transcript.
