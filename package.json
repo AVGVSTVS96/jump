@@ -4,6 +4,9 @@
   "license": "MIT",
   "repository": "github:AVGVSTVS96/jump",
   "private": true,
+  "engines": {
+    "bun": ">=1.4.3"
+  },
   "type": "module",
   "bin": {
     "jump": "./src/cli.ts"

@@ -174,7 +174,7 @@ if keep 2>&1 | tee "$tmp/stale"; then
   echo "The old Mac checkout unexpectedly published after takeover" >&2
   exit 1
 fi
-grep -Fq 'Another checkout owns' "$tmp/stale"
+grep -Fq 'Another writer owns' "$tmp/stale"
 rm -rf "$tmp/source" "$tmp/store"
 echo "Rejected the stale Mac writer and removed the Mac fixture."
 
@@ -241,7 +241,7 @@ if "$1/jump" keep demo --claude "$1/recovered/session/$2.jsonl" > "$1/stale" 2>&
   echo "Linux unexpectedly published after the return trip" >&2
   exit 1
 fi
-grep -Fq 'Another checkout owns' "$1/stale"
+grep -Fq 'Another writer owns' "$1/stale"
 "$1/jump" prune demo --keep 1
 "$1/jump" recover demo --into "$1/after-prune"
 grep -Fq 'back on Mac' "$1/after-prune/workspace/notes"

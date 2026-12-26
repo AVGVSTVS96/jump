@@ -6,6 +6,16 @@ import { join } from "node:path";
 
 const cli = join(import.meta.dir, "../src/cli.ts");
 
+test("keep requires one source and reports incompatible options", () => {
+  for (const options of [[], ["--codex", "one", "--claude", "two"], ["--sqlite", "one", "--codex", "two"]]) {
+    const result = Bun.spawnSync([cli, "keep", "demo", ...options]);
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr.toString()).toContain("Choose one source");
+  }
+  const bad = Bun.spawnSync([cli, "recover", "demo", "--on", "fixture"]);
+  expect(bad.stderr.toString()).toContain("Unexpected --on for recover");
+});
+
 test("workspace .env cannot select where Jump sends private data", async () => {
   const dir = await mkdtemp(join(tmpdir(), "jump-env-"));
   try {
@@ -43,25 +53,30 @@ test("SSH destinations cannot inject local options or remote commands", () => {
   }
 });
 
-test("receiver rejects a complete archive with the wrong digest before publication", async () => {
+test("receiver rejects a wrong digest or undeclared file before publication", async () => {
   const root = await mkdtemp(join(tmpdir(), "jump-receive-"));
   try {
     await mkdir(join(root, "workspace"));
     await mkdir(join(root, "session"));
     const hash = createHash("sha256").update("base").digest("hex");
     const component = { state: hash, hash: createHash("sha256").digest("hex") };
-    await writeFile(join(root, "checkpoint.json"), JSON.stringify({
-      format: "claude-v1", base: { state: "0".repeat(40), hash }, session: component, workspace: component, uncertain: [],
-    }));
-    await writeFile(join(root, "base.pack"), "base");
-    const tar = Bun.spawnSync(["tar", "-cf", "-", "-C", root, "checkpoint.json", "base.pack", "workspace", "session"]);
-    expect(tar.success).toBe(true);
-    const env = { PATH: process.env.PATH, JUMP_STORE: join(root, "store") };
-    const result = Bun.spawnSync([cli, "receive", "demo", "0", "1".repeat(64), "0".repeat(64)], {
-      env, stdin: tar.stdout,
+    const manifest = JSON.stringify({
+      format: "claude-v1", saved: new Date().toISOString(), base: { state: "0".repeat(40), hash }, session: component, workspace: component, uncertain: [],
     });
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr.toString()).toContain("integrity");
+    await writeFile(join(root, "checkpoint.json"), manifest);
+    await writeFile(join(root, "base.pack"), "base");
+    const env = { PATH: process.env.PATH, JUMP_STORE: join(root, "store") };
+    function reject(digest: string, ...extra: string[]) {
+      const tar = Bun.spawnSync(["tar", "--no-xattrs", "-cf", "-", "-C", root,
+        "checkpoint.json", "base.pack", "workspace", "session", ...extra]);
+      expect(tar.success).toBe(true);
+      const result = Bun.spawnSync([cli, "receive", "demo", "0", "1".repeat(64), digest], { env, stdin: tar.stdout });
+      expect(result.exitCode).toBe(1);
+      return result.stderr.toString();
+    }
+    expect(reject("0".repeat(64))).toContain("integrity");
+    await writeFile(join(root, "private.tmp"), "discard me");
+    expect(reject(createHash("sha256").update(manifest).digest("hex"), "private.tmp")).toContain("Unexpected checkpoint payload");
     const status = Bun.spawnSync([cli, "status", "demo"], { env });
     expect(status.stderr.toString()).toContain("No checkpoint");
   } finally {

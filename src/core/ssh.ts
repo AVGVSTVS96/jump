@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { assemble, type Tip } from "./checkpoint";
+import { assemble, manifest, type Tip } from "./checkpoint";
 import { Conflict, fileHash, IntegrityError, publish, readRevision, validateName, type Stored } from "./store";
 
 export function destination(host: string) {
@@ -16,10 +16,13 @@ export function destination(host: string) {
 
 type Destination = ReturnType<typeof destination>;
 
-export function remoteInfo(ssh: Destination, command: "status" | "history" | "list", name?: string) {
+export function remoteInfo(ssh: Destination, command: "status" | "history" | "list", name?: string, json = false) {
   if (name !== undefined) validateName(name);
-  const result = Bun.spawnSync([...ssh.args, command, ...name ? [name] : []], { stdout: "inherit", stderr: "inherit" });
-  if (!result.success) throw new Error("Could not verify remote checkpoint");
+  const args = [...ssh.args, command];
+  if (name !== undefined) args.push(name);
+  if (json) args.push("--json");
+  const result = Bun.spawnSync(args, { stdout: "inherit", stderr: "inherit" });
+  if (!result.success) throw new Error(`Could not run jump ${command} on ${ssh.host}`);
 }
 
 export function remoteTip(ssh: Destination, name: string): Tip | null {
@@ -62,9 +65,10 @@ export function receive(root: string, parent: number, writer: string, hash: stri
 
 // Export one immutable payload with the revision that selected it. Taking
 // ownership is a separate conditional write, after the restore succeeds.
-export function exportCheckpoint(root: string, current: Stored) {
+export async function exportCheckpoint(root: string, current: Stored) {
+  const { files } = await manifest(current.dir);
   const result = Bun.spawnSync(["tar", "--no-xattrs", "-cf", "-", "-C", current.dir,
-    "base.pack", "workspace", "session", "checkpoint.json",
+    ...files.map(file => file.name), "checkpoint.json",
     "-C", join(root, String(current.revision)), "revision.json"],
     { stdout: "inherit", stderr: "inherit", env: { ...process.env, COPYFILE_DISABLE: "1" } });
   if (!result.success) throw new Error("Could not export checkpoint");
@@ -88,6 +92,13 @@ export function claimRemote(ssh: Destination, name: string, current: Stored, wri
   const result = Bun.spawnSync([...ssh.args, "claim", name, String(current.revision), current.hash, writer],
     { stderr: "inherit" });
   if (result.exitCode === 3) throw new Conflict("The checkpoint changed during recovery. This copy is for review only.");
-  if (!result.success || result.stdout.toString().trim() !== writer)
-    throw new Error(`Takeover unconfirmed. Check jump status ${name} --on ${ssh.host} for writer ${writer.slice(0, 8)}.`);
+  if (result.success && result.stdout.toString().trim() === writer) return;
+
+  // A lost reply can strand a restored copy that already owns the name.
+  // Confirm that precise transition without ever repeating the claim.
+  const uncertain = new Error(`Takeover unconfirmed. Check jump status ${name} --on ${ssh.host} for writer ${writer.slice(0, 8)}.`);
+  let after;
+  try { after = remoteTip(ssh, name); } catch { throw uncertain; }
+  if (after?.writer !== writer || after.revision !== current.revision + 1 || after.hash !== current.hash)
+    throw uncertain;
 }

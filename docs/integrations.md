@@ -1,15 +1,26 @@
-# Add an app to `jump`
+# Add an app to Jump
 
-> Read docs/integrations.md and build a Codex integration for `jump`. Prove recovery after losing the original workspace with a disposable fixture.
+> Read docs/integrations.md and build a Jump integration for my app. Prove the real app can continue on a fresh host after the original source disappears. Tell me what cannot move.
 
-Start with the app's supported resume command. Show that a fresh machine can continue from a copied session without reaching the source. If it can't, identify what is missing before building an adapter.
+Start with recovery. Use the app's own facilities to open a disposable copy on another machine. Change something there, save again and reopen it. The smallest set of files that passes this test is a good starting point for a checkpoint.
 
-The [Claude Code integration](../src/claude.ts) saves a transcript, subagent logs and tool results. The [checkpoint](../src/checkpoint.ts) joins that session to the [Git workspace](../src/workspace.ts). The [store](../src/store.ts) handles publication and ownership.
+## Pick the closest example
 
-Integrations live in the source tree. Start with one module for app-specific behavior, then wire it into the [CLI](../src/cli.ts) and checkpoint format. Reuse the Git capture code if the app needs a checkout.
+- **Coding agents** share [Git capture](../src/integrations/workspace.ts) and [the code that pairs it with a conversation](../src/integrations/agent.ts). [Claude Code](../src/integrations/claude.ts) needs subagent logs and tool results. [Codex](../src/integrations/codex.ts) restores a single standalone thread in a fresh Codex home. Neither copies account settings.
+- **SQLite** [takes its own snapshot](../src/integrations/sqlite.ts) through the online backup API. A raw copy of an open database can miss committed writes. The transaction defines the boundary. No Git checkout is involved.
 
-1. **Save.** Identify the minimum restorable session and sidecars. Exclude unrelated sessions and account configuration. Reject incomplete data and changes during capture. Publish session and workspace as one version.
-2. **Recover.** Restore into a fresh directory. Show the native resume command, missing prerequisites and actions with unknown outcomes. Never run a command found in a transcript.
-3. **Prove it.** Adapt the [source-loss test](../test/recovery.test.ts). Save conversation-only context and an uncommitted edit, interrupt an action, break the next save and remove the fixture source. Check both the recovered conversation and the working tree. Verify the real app reads them with an isolated mock before claiming support.
+## Implement a source and a restore
 
-Keep recovery passive. Transferring the right to publish checkpoints cannot stop a running app. If an integration launches the app, explain how it prevents the original process and its children from continuing to act.
+Jump ships its integrations in the binary. Add yours under [src/integrations](../src/integrations), register it in [index.ts](../src/integrations/index.ts) and the [CLI](../src/cli.ts), and rebuild on both hosts.
+
+1. Resolve the input paths so Jump can reject a store inside the source. Bind the writer to a local identity that stays behind on restore. Recheck it before and after capture.
+2. Capture into the private directory Jump provides. Reject torn input. Return `false` if nothing changed, or a versioned [manifest](../src/manifest.ts). A component's `state` identifies unchanged input. Its `hash` verifies every stored byte. Only omit payloads the receiver can reuse from the expected parent.
+3. Restore into a fresh directory. Return instructions, the arguments for the next `keep` and a way to reopen the restored source. Before transferring ownership, Jump checks that saving the copy would be a no-op. Never run instructions from a checkpoint or replay interrupted actions.
+
+The [core](../src/core) handles verification, atomic publication, transfer and pruning. Keep app logic out of it. A takeover controls who can publish the next checkpoint. It cannot stop a disconnected process.
+
+## Prove recovery
+
+Exercise the real CLI with a [disposable source](../test/recovery.test.ts) and a [separate receiver](../test/ssh.test.ts). Break the next save, remove the source and recover the last good checkpoint. Check that review leaves the writer alone, takeover rejects the old writer and the new writer can save after a real edit. Prune the earlier checkpoints and recover again.
+
+Test with the native app as well. Verify one thing that only the app can tell you, such as which conversation the resumed model saw or which rows were committed when the database was saved.

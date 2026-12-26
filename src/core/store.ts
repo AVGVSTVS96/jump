@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { mkdir, mkdtemp, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 const validName = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
@@ -111,9 +111,17 @@ export async function prune(root: string, keep: number) {
   if (!Number.isSafeInteger(keep) || keep < 1) throw new Error("Keep at least one checkpoint");
   const ids = (await history(root)).slice(keep);
   for (const id of ids) {
-    const { dir } = await checkpointAt(root, id);
-    for (const file of ["session", "workspace", "base.pack", "checkpoint.json"])
-      await rm(join(dir, file), { recursive: true, force: true });
+    // Delete only the numbered slot. An unreadable old manifest must
+    // neither block pruning nor choose a different directory to delete.
+    const dir = join(root, String(id));
+    if (!(await lstat(dir)).isDirectory()) throw new Error("Invalid checkpoint directory");
+    // Keep the manifest visible to history() until the last payload is gone.
+    // An interrupted prune can then finish on the next run.
+    for (const file of await readdir(dir)) {
+      if (file !== "revision.json" && file !== "checkpoint.json")
+        await rm(join(dir, file), { recursive: true, force: true });
+    }
+    await rm(join(dir, "checkpoint.json"), { force: true });
   }
   return ids.length;
 }
@@ -126,7 +134,7 @@ export async function latest(root: string): Promise<Stored> {
 
 export function checkWriter(current: Pick<Revision, "writer"> | null, writer: string) {
   if (current && current.writer !== writer)
-    throw new Conflict("Another checkout owns this name or the transcript path changed. Save your work under a new name.");
+    throw new Conflict("Another writer owns this name or the source changed. Save your work under a new name.");
 }
 
 async function sync(path: string) {

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Conflict, latest, publish, takeOver, validateName, type Stored } from "../src/store";
+import { Conflict, latest, prune, publish, takeOver, validateName, type Stored } from "../src/core/store";
 
 let root: string;
 beforeEach(async () => {
@@ -90,4 +90,15 @@ test("rejects unsafe names and symlinks", async () => {
     await write(dir, "ok");
     await symlink(root, join(dir, "link"));
   })).rejects.toThrow("Unsupported");
+});
+
+test("prune removes a damaged old payload without freeing its revision or trusting its contents", async () => {
+  const old = await save("first");
+  const current = await save("second", 1);
+  await writeFile(join(old.dir, "checkpoint.json"), "damaged");
+  await writeFile(join(old.dir, "database.sqlite"), "old data");
+  expect(await prune(root, 1)).toEqual(1);
+  expect(await readdir(old.dir)).toEqual(["revision.json"]);
+  expect(await contents(current)).toEqual("second");
+  await expect(save("stale")).rejects.toThrow(Conflict);
 });

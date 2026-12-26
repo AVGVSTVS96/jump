@@ -81,7 +81,7 @@ test("foreground keep retries torn records, skips unchanged content and exits on
   const dest = join(root, "recovered");
   await run`${cli} recover demo --into ${dest} --take-over`.quiet();
   expect(await watcher.exited).toBe(3);
-  expect(await readFile(log, "utf8")).toContain("Another checkout owns");
+  expect(await readFile(log, "utf8")).toContain("Another writer owns");
   expect(await readFile(join(dest, "session", filename), "utf8")).toBe(prompt + reply);
   expect(await readFile(join(dest, "workspace/draft"), "utf8")).toBe("revised");
 }, 30_000);
@@ -100,7 +100,7 @@ test("keep stops before capturing a fresh checkout at the same path", async () =
   await rename(replacement, cwd);
 
   expect(await watcher.exited).toBe(3);
-  expect(await readFile(log, "utf8")).toContain("Checkout replaced");
+  expect(await readFile(log, "utf8")).toContain("Source replaced");
   expect(await Bun.file(join(cwd, ".git/jump-id")).exists()).toBe(false);
   expect(await run`${cli} status demo`.text()).toBe(initial);
 }, 30_000);
@@ -119,7 +119,7 @@ exec "${Bun.which("git")}" "$@"
   await using watcher = await start();
   expect(await watcher.exited).toBe(3);
   expect(await readFile(join(cwd, ".git/jump-id"), "utf8")).toBe(replacement);
-  expect(await readFile(log, "utf8")).toContain("Checkout replaced");
+  expect(await readFile(log, "utf8")).toContain("Source replaced");
   expect(await readdir(join(root, "store/demo"))).toEqual([]);
 }, 30_000);
 

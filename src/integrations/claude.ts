@@ -1,10 +1,24 @@
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream } from "node:fs";
+import { createWriteStream } from "node:fs";
 import { constants, type FileHandle, lstat, mkdir, open, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { fileHash } from "./store";
+import { fileHash } from "../core/store";
+import { quote } from "../core/paths";
+import { lines } from "./jsonl";
+
+export const format = "claude-v1";
+
+export function sessionPaths(transcript: string) {
+  return [transcript, join(dirname(transcript), basename(transcript, ".jsonl"))];
+}
+
+// Native sidecars can conflict even when an explicit transcript path works.
+export async function checkResume(workspace: string, transcript: string) {
+  const file = await resolveTranscript(workspace, basename(transcript, ".jsonl"));
+  if (await realpath(file) !== await realpath(transcript)) throw new Error("Claude selected a different transcript");
+}
 
 type Entry = { name: string; source?: FileHandle; size?: number };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -122,19 +136,6 @@ export async function sessionFingerprint(transcript: string, workspace?: string)
   return hash.digest("hex");
 }
 
-// Bound memory by record size. readLines would silently replace invalid UTF-8.
-async function* lines(path: string) {
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let partial = "";
-  for await (const chunk of createReadStream(path)) {
-    const parts = decoder.decode(chunk, { stream: true }).split("\n");
-    parts[0] = partial + parts[0];
-    partial = parts.pop()!;
-    yield* parts;
-  }
-  yield partial + decoder.decode();
-}
-
 function hasText(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
@@ -223,4 +224,13 @@ export async function restoreSession(dir: string, targetDir: string): Promise<st
   if (files.length !== 1) throw new Error("Expected one Claude transcript");
   await saveSession(join(dir, files[0]!), targetDir);
   return resolve(targetDir, files[0]!);
+}
+
+export function instructions(workspace: string, transcript: string) {
+  return [
+    "Reconnect Git remotes and supply any custom system prompt again.",
+    "Old paths in the conversation may be stale. Check session/ for saved tool results.",
+    "Use this absolute path whenever you reopen the recovered session.",
+    `cd ${quote(workspace)} && claude --resume ${quote(transcript)} --system-prompt-snapshot off`,
+  ];
 }
