@@ -1,7 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { agentSource, restoreAgent } from "./agent";
-import type { Checkpoint } from "../manifest";
-import { databaseSource, restoreSQLite } from "./sqlite";
+import type { Checkpoint } from "./manifest";
+import { databaseSource, restoreSQLite } from "../integrations/sqlite";
 
 export const apps = ["claude", "codex", "sqlite"] as const;
 export type App = typeof apps[number];

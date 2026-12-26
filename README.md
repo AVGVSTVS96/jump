@@ -158,7 +158,7 @@ Both agent integrations restore the checkout under `workspace/` and the conversa
 
 ## Build on jump
 
-Scripts can call `keep` and `recover` to decide when and where to move. Each [integration](src/integrations) defines what to capture and how to resume. They share the [checkpoint store](src/core/store.ts) and [SSH transport](src/core/ssh.ts). See [how to add an app](docs/integrations.md).
+Scripts can call `keep` and `recover` to decide when and where to move. Each [integration](integrations) defines what to capture and how to resume. They share the [checkpoint store](src/core/store.ts) and [SSH transport](src/core/ssh.ts). See [how to add an app](docs/integrations.md).
 
 A one-shot `keep` exits with 0 on a successful or unchanged save, 3 for a conflict, 4 if Jump can't verify the previous checkpoint, and 1 for other errors. Jump keeps a local writer ID in the checkout's Git directory for coding agents and in `~/.local/state/jump/writer-id` for SQLite. Leave those IDs on the original machine.
 

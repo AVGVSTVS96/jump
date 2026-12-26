@@ -4,8 +4,8 @@ import { lstat, mkdir, open, readdir, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { inside, quote } from "../core/paths";
-import { lines } from "./jsonl";
+import { inside, quote } from "../../src/core/paths";
+import { lines } from "../../src/agent/jsonl";
 
 export const format = "codex-v1";
 

@@ -5,10 +5,10 @@ import { constants, copyFile, lstat, mkdir, realpath, rm, writeFile } from "node
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
-import { writerId } from "../core/identity";
-import { quote } from "../core/paths";
-import { Conflict, fileHash } from "../core/store";
-import type { Restored, Source } from "./index";
+import { writerId } from "../../src/core/identity";
+import { quote } from "../../src/core/paths";
+import { Conflict, fileHash } from "../../src/core/store";
+import type { Restored, Source } from "../../src/apps";
 
 async function snapshot(source: string, staged: string) {
   const file = await lstat(source);

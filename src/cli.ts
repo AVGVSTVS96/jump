@@ -11,7 +11,7 @@ import {
   checkpointAt, checkWriter, Conflict, head, history, IntegrityError, latest, names, prune, publish,
   storePath, takeOver, validateName, type Stored,
 } from "./core/store";
-import { apps, labels, openSource, restore, type App } from "./integrations";
+import { apps, labels, openSource, restore, type App } from "./apps";
 import type { Checkpoint } from "./manifest";
 
 const usage = `jump · Durable apps that can jump between machines.

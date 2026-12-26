@@ -6,12 +6,12 @@ Start with recovery. Use the app's own facilities to open a disposable copy on a
 
 ## Pick the closest example
 
-- **Coding agents** share [Git capture](../src/integrations/workspace.ts) and [the code that pairs it with a conversation](../src/integrations/agent.ts). [Claude Code](../src/integrations/claude.ts) needs subagent logs and tool results. [Codex](../src/integrations/codex.ts) restores a single standalone thread in a fresh Codex home. Neither copies account settings.
-- **SQLite** [takes its own snapshot](../src/integrations/sqlite.ts) through the online backup API. A raw copy of an open database can miss committed writes. The transaction defines the boundary. No Git checkout is involved.
+- **Coding agents** share [Git capture](../src/agent/workspace.ts) and [the code that pairs it with a conversation](../src/agent/index.ts). [Claude Code](../integrations/claude/index.ts) needs subagent logs and tool results. [Codex](../integrations/codex/index.ts) restores a single standalone thread in a fresh Codex home. Neither copies account settings.
+- **SQLite** [takes its own snapshot](../integrations/sqlite/index.ts) through the online backup API. A raw copy of an open database can miss committed writes. The transaction defines the boundary. No Git checkout is involved.
 
 ## Implement a source and a restore
 
-Jump ships its integrations in the binary. Add yours under [src/integrations](../src/integrations), register it in [index.ts](../src/integrations/index.ts) and the [CLI](../src/cli.ts), and rebuild on both hosts.
+Jump ships its integrations in the binary. Add yours under [integrations](../integrations), register it in [apps.ts](../src/apps.ts) and the [CLI](../src/cli.ts), and rebuild on both hosts.
 
 1. Resolve the input paths so Jump can reject a store inside the source. Bind the writer to a local identity that stays behind on restore. Recheck it before and after capture.
 2. Capture into the private directory Jump provides. Reject torn input. Return `false` if nothing changed, or a versioned [manifest](../src/manifest.ts). A component's `state` identifies unchanged input. Its `hash` verifies every stored byte. Only omit payloads the receiver can reuse from the expected parent.

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveTranscript, restoreSession, saveSession, sessionFingerprint } from "../src/integrations/claude";
+import { resolveTranscript, restoreSession, saveSession, sessionFingerprint } from "../integrations/claude";
 
 const id = "087c71bc-e826-4b86-8d6f-70faf5b12767";
 const file = id + ".jsonl";

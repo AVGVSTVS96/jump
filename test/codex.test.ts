@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { instructions, resolveTranscript, restoreSession, saveSession, sessionFingerprint } from "../src/integrations/codex";
+import { instructions, resolveTranscript, restoreSession, saveSession, sessionFingerprint } from "../integrations/codex";
 
 const id = "01a2b255-f3a5-73e3-a477-c1c5ddd60420";
 const timestamp = "2026-12-26T12:31:47.000Z";

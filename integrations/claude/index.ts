@@ -4,9 +4,9 @@ import { constants, type FileHandle, lstat, mkdir, open, readdir, realpath } fro
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { fileHash } from "../core/store";
-import { quote } from "../core/paths";
-import { lines } from "./jsonl";
+import { fileHash } from "../../src/core/store";
+import { quote } from "../../src/core/paths";
+import { lines } from "../../src/agent/jsonl";
 
 export const format = "claude-v1";
 

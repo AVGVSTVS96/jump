@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { link, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { restoreDatabase, saveDatabase } from "../src/integrations/sqlite";
+import { restoreDatabase, saveDatabase } from "../integrations/sqlite";
 
 let root: string, source: string, stage: string, saved: string, restored: string;
 beforeEach(async () => {

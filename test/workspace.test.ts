@@ -5,7 +5,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, readlink, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { restoreWorkspace, saveWorkspace } from "../src/integrations/workspace";
+import { restoreWorkspace, saveWorkspace } from "../src/agent/workspace";
 
 let base: string, root: string, snapshot: string, dest: string;
 beforeEach(async () => {

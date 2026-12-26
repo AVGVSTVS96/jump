@@ -3,9 +3,9 @@ import { basename, join } from "node:path";
 import { writerId } from "../core/identity";
 import { physical } from "../core/paths";
 import { Conflict, digest, fileHash } from "../core/store";
-import * as claude from "./claude";
-import * as codex from "./codex";
-import type { Source, Restored } from "./index";
+import * as claude from "../../integrations/claude";
+import * as codex from "../../integrations/codex";
+import type { Source, Restored } from "../apps";
 import type { AgentCheckpoint } from "../manifest";
 import { restoreWorkspace, saveWorkspace } from "./workspace";
 
