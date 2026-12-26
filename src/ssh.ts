@@ -1,29 +1,31 @@
 import { join } from "node:path";
 import { assemble, type Tip } from "./checkpoint";
-import { Conflict, fileHash, publish, readRevision, validateName, type Stored } from "./store";
+import { Conflict, fileHash, IntegrityError, publish, readRevision, validateName, type Stored } from "./store";
 
 export function destination(host: string) {
-  const bin = process.env.JUMP_REMOTE_BIN ?? "jump";
+  const bin = process.env.JUMP_REMOTE_BIN;
   // SSH joins the command arguments for the remote login shell.
   if (!/^(?:[\w][\w.-]*@)?[\w][\w.-]*$/.test(host)) throw new Error("Expected an SSH alias or user@host");
-  if (bin !== "jump" && !/^\/[\w./-]+$/.test(bin))
+  if (bin !== undefined && bin !== "jump" && !/^\/[\w./-]+$/.test(bin))
     throw new Error("Expected an absolute JUMP_REMOTE_BIN path without shell characters");
   const args = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
-    "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "--", host, bin];
+    "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3", "--", host,
+    bin ?? 'env PATH="$HOME/.local/bin:$PATH" jump'];
   return { host, args };
 }
 
 type Destination = ReturnType<typeof destination>;
 
-export function remoteInfo(ssh: Destination, command: "status" | "history", name: string) {
-  validateName(name);
-  const result = Bun.spawnSync([...ssh.args, command, name], { stdout: "inherit", stderr: "inherit" });
+export function remoteInfo(ssh: Destination, command: "status" | "history" | "list", name?: string) {
+  if (name !== undefined) validateName(name);
+  const result = Bun.spawnSync([...ssh.args, command, ...name ? [name] : []], { stdout: "inherit", stderr: "inherit" });
   if (!result.success) throw new Error("Could not verify remote checkpoint");
 }
 
 export function remoteTip(ssh: Destination, name: string): Tip | null {
   validateName(name);
   const result = Bun.spawnSync([...ssh.args, "tip", name], { stderr: "inherit" });
+  if (result.exitCode === 4) throw new IntegrityError("The receiver could not verify the previous checkpoint");
   if (!result.success) throw new Error("Could not read remote checkpoint");
   const tip = JSON.parse(result.stdout.toString());
   if (tip !== null && (!Number.isSafeInteger(tip?.revision) || tip.revision < 1))

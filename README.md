@@ -18,7 +18,7 @@ Jump prints the command to resume Claude. It also flags actions whose outcome is
 
 ## Install
 
-Build on each machine with [Bun](https://bun.sh) 1.4 or newer. The executable needs Git. Transfers use OpenSSH, Bash and GNU tar or bsdtar. Choose a different install name if you already use a command called `jump`.
+Build with [Bun](https://bun.sh) 1.4 or newer. The standalone executable needs Git. Transfers use OpenSSH, Bash and GNU tar or bsdtar. Choose a different install name if you already use a command called `jump`.
 
 ```sh
 git clone https://github.com/AVGVSTVS96/jump.git
@@ -28,7 +28,16 @@ mkdir -p ~/.local/bin
 install -m 755 dist/jump ~/.local/bin/jump
 ```
 
-For SSH, check that `ssh server jump --help` runs this build. If the remote shell can't find it, set `JUMP_REMOTE_BIN` locally to its absolute path on the receiver. Use matching versions on both machines.
+Put `~/.local/bin` on your PATH. Use the same version on both machines. You can build for a Linux server on the Mac too. For an x86-64 server with glibc, run these from the Jump checkout.
+
+```sh
+bun run build --target=bun-linux-x64 --outfile dist/jump-linux
+ssh server 'mkdir -p ~/.local/bin'
+scp dist/jump-linux server:.local/bin/jump
+jump list --on server
+```
+
+For ARM64 Linux use `bun-linux-arm64`. Jump checks `~/.local/bin` before the remote shell's PATH. To choose a different executable, set `JUMP_REMOTE_BIN` locally to its absolute path on the receiver.
 
 ## Keep a session
 
@@ -43,13 +52,16 @@ Omit `--on server` for a local save. For protection against losing the machine, 
 
 **Use a private store on a trusted host.** Checkpoints are plaintext. They can include credentials from Git history, unignored files, conversation text and tool output. Tracked files are saved as they appear on disk, even with `assume-unchanged` or a clean filter that normally encrypts them. Only restore checkpoints you trust.
 
-Add `--every 30s` for repeated saves in the foreground. An unchanged pass sends no snapshot. An unstable workspace, partial transcript or failed connection leaves the previous checkpoint available. Jump retries after the interval. Check `status` for the time of the last changed checkpoint. If a reply was lost, compare the digest in the error with the one shown by `status`.
+Add `--every 30s` for repeated saves in the foreground. An unchanged pass sends no snapshot. An unstable workspace, partial transcript or failed connection leaves the previous checkpoint available. Jump retries after the interval. A change of ownership or a failed integrity check stops the saver. Check `status` for the time of the last changed checkpoint. If a reply was lost, compare the digest in the error with the one shown by `status`.
 
 For a planned move, stop Claude and any background jobs, stop the periodic saver, then run one final `keep` and check `status`.
 
 ## Recover
 
 ```sh
+# Find a session by name on the server
+jump list --on server
+
 # Inspect the latest save on the storage host
 jump recover parser --into ~/review
 
@@ -79,12 +91,16 @@ Jump packs the original Git history once and saves changed Git objects against t
 
 Each save names the revision it started from. The receiver verifies the complete checkpoint in a private directory and publishes it by atomic rename. A takeover first checks that the destination could save the restored files unchanged, then advances the revision with a new writer. A delayed upload from the old writer loses that race. Pruning keeps the small revision records so a number is never reused.
 
-## Boundaries
+## What gets saved
 
 - Start with a non-shallow Git checkout with a commit. Finish merges, rebases and other Git operations first. Submodules, nested repositories and sparse checkouts are unsupported.
 - Jump preserves the current branch or detached HEAD and its ancestry, the index, tracked changes, and nonignored untracked files. Other branches, tags, stashes, hooks, ignored untracked files and empty directories stay behind.
-- Stability checks can catch edits during a save. They can't freeze an active app or prove the last conversation turn reached disk. Your loss window extends back to the latest successful checkpoint.
+- Jump scans the working tree twice per save attempt, including idle passes. Allow a longer interval for large repos. These checks can catch edits during a save. They can't freeze an active app or prove the last conversation turn reached disk. Your loss window extends back to the latest successful checkpoint.
 - Use a local filesystem with hard links and atomic directory rename on the receiving host. A hard kill can leave private staging files. Checksums detect damaged data. They don't authenticate the source.
+
+## Another app
+
+An integration needs a way to save consistent state and a way to resume it on a fresh machine. The same store and ownership rules apply. The [integration guide](docs/integrations.md) walks through the Claude implementation and includes a starting prompt for a Codex adapter.
 
 ## Development
 
@@ -93,6 +109,6 @@ bun install --frozen-lockfile
 bun run check
 ```
 
-The [two-machine test](test/manual/mac-linux.sh) uses a disposable signed repository, a synthetic conversation, real SSH and native Claude Code with a loopback mock model. It exercises periodic saves, lost replies, truncated uploads, a returning stale writer, a round trip and recovery after pruning. Run `bash test/manual/mac-linux.sh user@linux-host` on macOS. Both hosts need Bun, Git, SSH, tar and Python 3. Linux also needs bubblewrap and Claude Code.
+The [two-machine test](test/manual/mac-linux.sh) uses a disposable signed repository, a synthetic conversation, real SSH and native Claude Code with a loopback mock model. It exercises periodic saves, lost replies, truncated uploads, a returning stale writer, a round trip and recovery after pruning. Run `bash test/manual/mac-linux.sh user@linux-host` on macOS. The Mac builds both binaries with Bun. Both hosts need Git, SSH, tar and Python 3. Linux also needs bubblewrap and Claude Code.
 
-[Add an app integration](docs/integrations.md) · [MIT](LICENSE)
+[MIT](LICENSE)

@@ -29,12 +29,15 @@ test("SSH round trip, ownership transfer, component reuse and history after dama
 set -eu
 while [ "$1" != -- ]; do shift; done
 shift
-[ "$1" = fixture ] && [ "$2" = jump ] || exit 1
-shift 2
+[ "$1" = fixture ] || exit 1
+shift
 cd "$HOME"
 export JUMP_STORE="$REMOTE_STORE"
-exec "$JUMP" "$@"
+exec /bin/sh -c "$*"
 `, { mode: 0o700 });
+    mkdirSync(join(root, ".local/bin"), { recursive: true });
+    writeFileSync(join(root, ".local/bin/jump"), '#!/bin/sh\nexec "$JUMP" "$@"\n', { mode: 0o700 });
+    expect(run(root, cli, "list", "--on", "fixture")).toContain("No checkpoints yet");
     mkdirSync(repo);
     run(root, "ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", "key");
     run(repo, "git", "init", "-q", "--template=");
@@ -54,6 +57,7 @@ exec "$JUMP" "$@"
     writeFileSync(log, prompt);
     const keep = (cwd = repo, file = log) => run(cwd, cli, "keep", "demo", "--on", "fixture", "--claude", file);
     expect(keep()).toContain("checkpoint 1");
+    expect(run(root, cli, "list", "--on", "fixture")).toMatch(/^demo  1  /);
     expect(keep()).toContain("unchanged");
     writeFileSync(join(repo, "file"), "edit");
     writeFileSync(join(repo, "notes.private"), "source notes");
@@ -101,6 +105,10 @@ exec "$JUMP" "$@"
     expect(readFileSync(join(root, "current/session", filename), "utf8")).toBe(prompt + reply);
     writeFileSync(saved(5, "workspace/workspace.pack"), "damaged");
     expect(() => keep(next, sessionId)).toThrow("integrity");
+    const watcher = Bun.spawnSync([cli, "keep", "demo", "--on", "fixture", "--claude", sessionId, "--every", "1s"],
+      { cwd: next, env, timeout: 5000, killSignal: "SIGKILL" });
+    expect(watcher.exitCode).toBe(4);
+    expect(watcher.stderr.toString()).not.toContain("Retrying");
     expect(() => fetch("damaged")).toThrow("integrity");
     expect(existsSync(join(root, "damaged"))).toBe(false);
     expect(fetch("earlier", "--checkpoint", "3")).toContain("checkpoint 3");

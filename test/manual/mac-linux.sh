@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # From macOS: bash test/manual/mac-linux.sh user@linux-host
-# Requires Git, Bun, Python 3 and tar on both hosts. Linux needs bubblewrap and native Claude Code.
+# Requires Bun on macOS and Git, Python 3 and tar on both hosts. Linux needs bubblewrap and native Claude Code.
 set -euo pipefail
 umask 077
 host=${1:?Supply the SSH destination for a trusted Linux host}
@@ -23,17 +23,27 @@ trap cleanup EXIT
 remote=$(ssh "$host" 'test "$(uname -s)" = Linux && mktemp -d /tmp/jump.XXXXXXXX')
 [[ $remote =~ ^/tmp/jump\.[a-zA-Z0-9]{8}$ ]]
 
+# Build both executables here. Linux needs no Bun installation.
+case $(ssh "$host" uname -m) in
+  x86_64) arch=x64 ;;
+  aarch64|arm64) arch=arm64 ;;
+  *) echo "Unsupported server architecture" >&2; exit 1 ;;
+esac
+(
+  cd "$jump"
+  bun run build --outfile "$tmp/mac"
+  bun run build --target="bun-linux-$arch" --outfile "$tmp/linux"
+)
 # Stage only the CLI and mock. Jump itself must deliver the checkpoint.
 cat > "$tmp/jump" <<'WRAPPER'
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd "$(dirname "$0")" && pwd -P)
 export HOME="$root" TMPDIR="$root" JUMP_STORE="$root/store"
-cli=(bun --no-env-file "$root/src/cli.ts")
 if [[ $1 == receive ]]; then
-  tee >(wc -c >> "$root/uploads") | "${cli[@]}" "$@"
+  tee >(wc -c >> "$root/uploads") | "$root/linux" "$@"
 else
-  exec "${cli[@]}" "$@"
+  exec "$root/linux" "$@"
 fi
 WRAPPER
 cat > "$tmp/truncate" <<'WRAPPER'
@@ -48,7 +58,7 @@ cat > "$tmp/drop-ack" <<'WRAPPER'
 exit 255
 WRAPPER
 chmod 700 "$tmp/jump" "$tmp/truncate" "$tmp/drop-ack"
-COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C "$tmp" jump truncate drop-ack -C "$jump" src test/manual/claude_resume.py |
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C "$tmp" jump truncate drop-ack linux -C "$jump" test/manual/claude_resume.py |
   ssh "$host" tar -xf - -C "$remote"
 export JUMP_REMOTE_BIN="$remote/jump" JUMP_STORE="$tmp/store"
 
@@ -67,7 +77,7 @@ PY
 log="$tmp/source/$sid.jsonl"
 keep() (
   cd "$tmp/source/repo" || exit 1
-  TMPDIR="$tmp" bun --no-env-file "$jump/src/cli.ts" keep demo --claude "$log" --on "$host"
+  TMPDIR="$tmp" "$tmp/mac" keep demo --claude "$log" --on "$host"
 )
 (
   cd "$tmp/source/repo"
@@ -84,7 +94,7 @@ keep() (
 (
   cd "$tmp/source/repo"
   export TMPDIR="$tmp"
-  exec bun --no-env-file "$jump/src/cli.ts" keep demo --claude "$log" --on "$host" --every 2s
+  exec "$tmp/mac" keep demo --claude "$log" --on "$host" --every 2s
 ) > "$tmp/watch" 2>&1 &
 watcher=$!
 await_save() {
@@ -134,7 +144,7 @@ digest=$(shasum -a 256 "$log" | cut -d' ' -f1)
 # Keep the old checkout offline until we simulate it coming back after takeover.
 mv "$tmp/source" "$tmp/offline"
 rm -rf "$tmp/store"
-bun --no-env-file "$jump/src/cli.ts" status demo --on "$host" | tee "$tmp/status"
+"$tmp/mac" status demo --on "$host" | tee "$tmp/status"
 grep -Fq 'checkpoint 3 ·' "$tmp/status"
 grep -Fxq -f "$tmp/expected" "$tmp/status"
 echo "Status confirmed the missing receipt by digest."
@@ -212,17 +222,17 @@ echo "Linux published and recovered the resumed native conversation."
 LINUX
 
 # The old checkout is gone. Pull from the Linux store to a replacement Mac.
-cli=(bun --no-env-file "$jump/src/cli.ts")
-"${cli[@]}" history demo --on "$host" | tee "$tmp/history"
+"$tmp/mac" list --on "$host" | grep -q '^demo  5  '
+"$tmp/mac" history demo --on "$host" | tee "$tmp/history"
 grep -Eq '^5  ' "$tmp/history"
-"${cli[@]}" recover demo --from "$host" --into "$tmp/earlier" --checkpoint 1
+"$tmp/mac" recover demo --from "$host" --into "$tmp/earlier" --checkpoint 1
 [[ $(cat "$tmp/earlier/workspace/draft") == base ]]
-"${cli[@]}" recover demo --from "$host" --into "$tmp/replacement" --take-over
+"$tmp/mac" recover demo --from "$host" --into "$tmp/replacement" --take-over
 grep -Fq 'MOCK_REPLY' "$tmp/replacement/session/$sid.jsonl"
 (
   cd "$tmp/replacement/workspace"
   echo "back on Mac" >> notes
-  "${cli[@]}" keep demo --claude "$sid" --on "$host"
+  "$tmp/mac" keep demo --claude "$sid" --on "$host"
 )
 ssh "$host" bash -s -- "$remote" "$sid" <<'LINUX'
 set -euo pipefail

@@ -1,7 +1,7 @@
 import { link, lstat, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { restoreSession, saveSession, sessionFingerprint } from "./claude";
-import { digest, fileHash, head, type Stored } from "./store";
+import { digest, fileHash, head, IntegrityError, type Stored } from "./store";
 import { restoreWorkspace, saveWorkspace } from "./workspace";
 
 interface Component {
@@ -45,11 +45,15 @@ export async function verify(dir: string) {
 }
 
 export async function tip(root: string): Promise<Tip | null> {
-  const current = await head(root);
-  if (!current) return null;
-  const { revision, writer } = current;
-  const checkpoint = await verify(current.dir);
-  return { revision, writer, checkpoint };
+  try {
+    const current = await head(root);
+    if (!current) return null;
+    const { revision, writer } = current;
+    const checkpoint = await verify(current.dir);
+    return { revision, writer, checkpoint };
+  } catch (error) {
+    throw new IntegrityError("Cannot verify the previous checkpoint. " + (error as Error).message);
+  }
 }
 
 // Build only the pieces that changed. The receiver fills in the rest from

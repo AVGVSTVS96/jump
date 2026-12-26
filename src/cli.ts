@@ -9,13 +9,14 @@ import { resolveTranscript } from "./claude";
 import { writerId } from "./identity";
 import { claimRemote, destination, download, exportCheckpoint, receive, remoteInfo, remoteTip, send } from "./ssh";
 import {
-  checkpointAt, checkWriter, Conflict, history, latest, prune, publish,
+  checkpointAt, checkWriter, Conflict, head, history, IntegrityError, latest, names, prune, publish,
   storePath, takeOver, validateName, type Stored,
 } from "./store";
 
 const usage = `Jump · Durable apps that can jump between machines.
 
   jump keep <name> --claude <id-or-path> [--on host] [--every 30s]
+  jump list [--on host]
   jump status <name> [--on host]
   jump history <name> [--on host]
   jump recover <name> --into <new-directory> [--from host] [--take-over | --checkpoint N]
@@ -121,7 +122,7 @@ async function keep(name: string, value: string, on: string | undefined, every: 
       failed = false;
     } catch (err) {
       if (stop.signal.aborted) return;
-      if (err instanceof Conflict) throw err;
+      if (err instanceof Conflict || err instanceof IntegrityError) throw err;
       failed = true;
       console.error(`jump: ${(err as Error).message} Retrying in ${every / 1000}s.`);
     }
@@ -132,25 +133,29 @@ async function keep(name: string, value: string, on: string | undefined, every: 
 }
 
 async function recover(
-  name: string, store: string, current: Stored, target: string,
-  claim: boolean, ssh?: ReturnType<typeof destination>,
+  name: string, store: string | ReturnType<typeof destination>, current: Stored, target: string, claim: boolean,
 ) {
-  if (inside(dirname(store), await physical(target))) throw new Error("Restore outside JUMP_STORE.");
+  if (typeof store === "string" && inside(dirname(store), await physical(target)))
+    throw new Error("Restore outside JUMP_STORE.");
+  await verify(current.dir);
+  await report(name, current);
   const { workspace, transcript } = await restore(current.dir, target);
   if (claim) {
     // Native Claude files and Git ignore rules can differ on the new host.
     // Prove a first save would be a no-op before revoking the old writer.
-    await resolveTranscript(workspace, basename(transcript, ".jsonl"));
     const check = await mkdtemp(join(target, ".check-"));
     try {
+      await resolveTranscript(workspace, basename(transcript, ".jsonl"));
       if (await capture(check, workspace, transcript, await metadata(current.dir)))
-        throw new Error("Restored data would change on save. Check Git ignore rules and existing Claude files. Ownership unchanged.");
+        throw new Error("Restored data would change on save. Check Git ignore rules and existing Claude files.");
+    } catch (error) {
+      throw new Error(`${(error as Error).message} Ownership unchanged. Review the copy at ${target}.`);
     } finally {
       await rm(check, { recursive: true, force: true });
     }
     const writer = await writerId(workspace, transcript);
-    if (ssh) claimRemote(ssh, name, current, writer);
-    else await takeOver(store, current, writer);
+    if (typeof store === "string") await takeOver(store, current, writer);
+    else claimRemote(store, name, current, writer);
     console.log(`Writer transferred to this checkout (${writer.slice(0, 8)}).`);
   } else {
     console.log("Restored for review. Checkpoint ownership did not change.");
@@ -162,8 +167,8 @@ async function recover(
   const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
   console.log(`cd ${quote(workspace)} && claude --resume ${quote(transcript)} --system-prompt-snapshot off`);
   if (claim) {
-    const on = ssh ? ` --on ${ssh.host}` : "";
-    const key = ssh ? "JUMP_REMOTE_BIN" : "JUMP_STORE";
+    const on = typeof store === "string" ? "" : ` --on ${store.host}`;
+    const key = typeof store === "string" ? "JUMP_STORE" : "JUMP_REMOTE_BIN";
     const env = process.env[key] ? `${key}=${quote(process.env[key])} ` : "";
     console.log("To keep saving to the same store, run in a second terminal");
     console.log(`cd ${quote(workspace)} && ${env}jump keep ${name} --claude ${quote(transcript)}${on} --every 30s`);
@@ -182,12 +187,30 @@ async function main() {
   });
   if (values.help || process.argv.length === 2) return console.log(usage);
   const [command, name, ...args] = positionals;
-  if (!name) throw new Error(usage);
-  validateName(name);
   const { on, claude, into, every, "take-over": claim, checkpoint } = values;
   function only(...options: string[]) {
     if (Object.keys(values).some(key => !options.includes(key))) throw new Error(usage);
   }
+  if (command === "list" && name === undefined) {
+    only("on");
+    if (on !== undefined) return remoteInfo(destination(on), "list");
+    const base = await localStore();
+    let empty = true;
+    for (const entry of await names(base)) {
+      try {
+        const current = await head(storePath(base, entry));
+        if (!current) continue;
+        console.log(`${entry}  ${current.checkpoint}  ${(await metadata(current.dir)).saved}`);
+      } catch {
+        console.log(`${entry}  unreadable manifest`);
+      }
+      empty = false;
+    }
+    if (empty) console.log("No checkpoints yet.");
+    return;
+  }
+  if (!name) throw new Error(usage);
+  validateName(name);
   if (args.length && !["receive", "claim", "export"].includes(command)) throw new Error(usage);
   if (command === "keep" && claude) {
     only("on", "claude", "every");
@@ -196,6 +219,23 @@ async function main() {
   if (command === "status" || command === "history") {
     only("on");
     if (on !== undefined) return remoteInfo(destination(on), command, name);
+  }
+  if (command === "recover") {
+    only("into", "take-over", "checkpoint", "from");
+    if (!into || (checkpoint !== undefined && (claim || !/^[1-9]\d*$/.test(checkpoint)))) throw new Error(usage);
+    if (values.from === undefined) {
+      const store = storePath(await localStore(), name);
+      const current = checkpoint ? await checkpointAt(store, Number(checkpoint)) : await latest(store);
+      return recover(name, store, current, resolve(into), !!claim);
+    }
+    const ssh = destination(values.from);
+    const dir = await mkdtemp(join(tmpdir(), "jump-fetch-"));
+    try {
+      const current = await download(ssh, name, dir, checkpoint);
+      return await recover(name, ssh, current, resolve(into), !!claim);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   }
   const store = storePath(await localStore(), name);
   switch (command) {
@@ -245,24 +285,10 @@ async function main() {
       console.log(`Removed ${count} old checkpoints for ${name}.`);
       return;
     }
-    case "status":
-    case "recover": {
-      if (command === "recover") {
-        only("into", "take-over", "checkpoint", "from");
-        if (!into || (checkpoint !== undefined && (claim || !/^[1-9]\d*$/.test(checkpoint)))) throw new Error(usage);
-      }
-      const ssh = values.from === undefined ? undefined : destination(values.from);
-      const dir = ssh && await mkdtemp(join(tmpdir(), "jump-fetch-"));
-      try {
-        const current = ssh && dir ? await download(ssh, name, dir, checkpoint)
-          : checkpoint ? await checkpointAt(store, Number(checkpoint)) : await latest(store);
-        await verify(current.dir);
-        await report(name, current);
-        if (into) await recover(name, store, current, resolve(into), !!claim, ssh);
-      } finally {
-        if (dir) await rm(dir, { recursive: true, force: true });
-      }
-      return;
+    case "status": {
+      const current = await latest(store);
+      await verify(current.dir);
+      return report(name, current);
     }
     default:
       throw new Error(usage);
@@ -272,5 +298,5 @@ async function main() {
 process.umask(0o077);
 main().catch((error) => {
   console.error("jump: " + error.message);
-  process.exitCode = error instanceof Conflict ? 3 : 1;
+  process.exitCode = error instanceof Conflict ? 3 : error instanceof IntegrityError ? 4 : 1;
 });

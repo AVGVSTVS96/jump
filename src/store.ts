@@ -3,11 +3,22 @@ import { createReadStream } from "node:fs";
 import { mkdir, mkdtemp, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+const validName = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/;
+
 export function validateName(name: string): void {
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(name)) throw new Error("Invalid checkpoint name");
+  if (!validName.test(name)) throw new Error("Invalid checkpoint name");
 }
 
 export class Conflict extends Error {}
+export class IntegrityError extends Error {}
+
+export async function names(base: string) {
+  const entries = await readdir(base, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  return entries.filter(e => e.isDirectory() && validName.test(e.name)).map(e => e.name).sort();
+}
 
 export interface Revision {
   revision: number;
